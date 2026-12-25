@@ -12,6 +12,25 @@ Every change goes through a pull request to `main`.
    - **Squash and merge** otherwise, with a Conventional Commit title.
 6. Delete the branch on GitHub and locally.
 
+## Evals
+
+`npm test` can't tell whether Claude picks the right skill. After changing a skill's description or steps, run:
+
+```
+claude plugin eval . --no-publish --ablation none --runs 2
+```
+
+They use the model, so they count against your usage limits and don't run in CI. On Windows, a warning that a
+temporary folder could not be removed is harmless.
+
+## Releases
+
+1. In a pull request, set the new version in `.claude-plugin/plugin.json` and `package.json`, and describe the
+   changes in `CHANGELOG.md`. A test checks that the three agree.
+2. After the merge, run `claude plugin tag --push` on `main`, and publish a GitHub release for the new tag.
+
+People who installed the plugin only get an update when the version changes.
+
 ## Rules for the code
 
 - Claude judges, scripts calculate. Skills never ask Claude to do arithmetic or to decide on a limit.
