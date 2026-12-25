@@ -41,12 +41,64 @@ test('each level gives its own instruction', (t) => {
   }
 });
 
+test('starting near the limit says so, and says what waiting would change', (t) => {
+  const c = setup(t);
+  const start = () => c.run('start', '--type', 'fix', '--size', 'small').out;
+  c.setUsage(0);
+  c.run('start', '--type', 'fix', '--size', 'small');
+  c.setUsage(12);
+  c.run('finish', '--status', 'done');
+
+  assert.doesNotMatch(start(), /status:|waiting:/, 'nothing to say with plenty of room');
+  c.setUsage(82);
+  assert.match(start(), /verdict: LIKELY FITS[\s\S]*status: WARN\nnext: Do the essential steps/);
+  c.setUsage(91);
+  assert.match(start(), /verdict: TOO BIG[\s\S]*waiting: .*has 80% for work, enough for this task\nstatus: FINISH/);
+  c.setUsage(96);
+  assert.match(start(), /verdict: BLOCKED.*\nwaiting: the 5h window resets in/);
+  c.setUsage(10, 96);
+  assert.doesNotMatch(start(), /waiting:/, 'a new 5-hour window does not help against the weekly limit');
+});
+
+test('a task ends even when usage is unreadable, so its limit does not stay in force', (t) => {
+  const c = setup(t);
+  c.setUsage(5);
+  c.run('start', '--type', 'fix', '--size', 'small', '--max', '50');
+  c.setRaw('something went wrong');
+  const r = c.run('finish', '--status', 'done');
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /cost: unknown/);
+  assert.deepEqual(fs.readdirSync(path.join(c.data, 'sessions')), []);
+  assert.match(c.run('report').out, /nothing recorded yet/);
+});
+
+test('a task that was never finished is saved as stopped when the next one starts', (t) => {
+  const c = setup(t);
+  c.setUsage(5);
+  c.run('start', '--type', 'ui', '--size', 'large');
+  c.setUsage(25);
+  assert.match(c.run('start', '--type', 'fix', '--size', 'small').out, /large ui task before this one was never finished/);
+  assert.match(c.run('report').out, /ui\/large: 20%, no estimate, stopped early/);
+});
+
 test('the weekly limit counts too', (t) => {
   const c = setup(t);
   c.setUsage(5, 10);
   c.run('start', '--type', 'fix', '--size', 'small');
   c.setUsage(6, 96);
   assert.match(c.run('step').out, /status: STOP/);
+});
+
+test('a weekly limit for the model in use counts too', (t) => {
+  const c = setup(t);
+  c.setRaw(
+    'Current session: 5% used · resets Dec 25, 6:40pm (UTC)\n' +
+      'Current week (all models): 10% used · resets Dec 26, 7pm (UTC)\n' +
+      'Current week (Fable): 97% used · resets Dec 26, 7pm (UTC)\n'
+  );
+  const start = (model) => c.run('start', '--type', 'fix', '--size', 'small', '--model', model).out;
+  assert.match(start('claude-fable-5-2'), /verdict: BLOCKED/);
+  assert.match(start('claude-opus-5-6'), /verdict: UNKNOWN/);
 });
 
 test('a task cannot start once the limit is reached', (t) => {

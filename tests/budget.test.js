@@ -27,6 +27,16 @@ test('levels start exactly at their threshold', () => {
   assert.equal(b.worst('ok', 'finish', 'warn'), 'finish');
 });
 
+test('a weekly limit for one model counts only for tasks on that model', () => {
+  const window = (used, extra) => ({ used, resetsAt: 1000, ...extra });
+  const usage = { session: window(10), week: window(20), perModel: [window(96, { scope: 'Fable' }), window(85, { scope: 'Opus only' })] };
+  const levels = (task, now = 0) => b.currentLimits(usage, task, now).map((l) => l.level);
+  assert.deepEqual(levels(null), ['ok', 'ok']);
+  assert.deepEqual(levels({ max: 100, maxWeek: 100, model: 'claude-fable-5-2' }), ['ok', 'ok', 'stop']);
+  assert.deepEqual(levels({ max: 100, maxWeek: 100, model: 'claude-opus-5-6' }), ['ok', 'ok', 'warn']);
+  assert.deepEqual(levels(null, 1001), [], 'finished windows are empty again');
+});
+
 test('a fifth of the room is reserved', () => {
   assert.deepEqual(b.allocate(10, 50), { available: 40, reserve: 8, work: 32, workEnd: 42 });
   assert.deepEqual(b.allocate(60, 50), { available: 0, reserve: 0, work: 0, workEnd: 60 });
@@ -62,6 +72,8 @@ test('estimates use the closest history and ignore partial measurements', () => 
   const past = [rec(40, { source: 'history' }), rec(50, { source: 'history' })];
   assert.deepEqual([estimate([rec(8), ...past], want)].map((e) => [e.typical, e.measured, e.fromHistory]), [[40, 1, 2]]);
   assert.equal(estimate([rec(8), rec(12), rec(18), ...past], want).typical, 12, 'enough measured tasks replace the history');
+  const cheaperNow = [...Array(20).fill(rec(60)), ...Array(10).fill(rec(12))];
+  assert.deepEqual([estimate(cheaperNow, want)].map((e) => [e.typical, e.high, e.measured]), [[12, 12, 10]], 'old tasks stop counting');
   assert.equal(estimate([rec(4, { model: 'sonnet' })], want).basis, 'same type and size, other models');
   assert.equal(estimate([rec(4, { type: 'ui' })], want).basis, 'same size, other task types');
 });

@@ -28,11 +28,15 @@ const NEXT = {
   finish: 'Finish the current step only. Keep steps small, check after each one, start no subagents or long runs.',
   stop: 'Stop now. Complete HANDOFF.md, run finish --status stopped, and tell the user when the limit resets.',
 };
+const NEXT_AT_START = {
+  warn: 'Do the essential steps only, and keep HANDOFF.md up to date from the first step on.',
+  finish: 'Only a small task is still safe. Ask the user whether to start it now or after the reset.',
+};
 const VERDICT = {
   fits: 'FITS. Do the whole task.',
   likely: 'LIKELY FITS, but fewer than three similar tasks were measured. Do the most valuable steps first.',
   tight: 'TIGHT. It usually fits, but not always. Do the most valuable steps first.',
-  'too-big': 'TOO BIG. Tell the user, and agree on a smaller scope or a split before starting.',
+  'too-big': 'TOO BIG. Tell the user, and agree on a smaller scope, a split or a later start before doing any work.',
   unknown: 'UNKNOWN. No similar task has been measured yet. Do the most valuable step first, then judge from its cost.',
   blocked: 'BLOCKED. The limit is already reached, so no task was started. Tell the user the numbers and the reset time.',
 };
@@ -66,11 +70,9 @@ function printUsage(usage) {
   for (const w of usage.perModel) console.log(describe(`week, ${w.scope} only`, w, usage.readAt));
 }
 
-// The task's level is set by whichever window is closer to its limit.
-function levelFor(usage, max, maxWeek) {
-  const week = usage.week ? budget.levelOf(usage.week.used, budget.thresholds(maxWeek)) : 'ok';
-  return budget.worst(budget.levelOf(usage.session.used, budget.thresholds(max)), week);
-}
+// The task's level is set by whichever window is closest to its limit.
+const levelFor = (usage, task) =>
+  budget.worst('ok', ...budget.currentLimits(usage, task, usage.readAt).map((l) => l.level));
 
 function limitLine(name, max) {
   const t = budget.thresholds(max);
@@ -83,6 +85,13 @@ function check(usage, store, args) {
   if (task) console.log(`${limitLine('5h', task.max)}, set by the current ${task.size} ${task.type} task`);
 }
 
+// What waiting for the next 5-hour window would change.
+function waitingLine(usage, max, expected) {
+  const work = budget.allocate(0, max).work;
+  const enough = expected ? (expected.high <= work ? ', enough for this task' : ', still not enough to be sure') : '';
+  return `waiting: the 5h window resets in ${duration(usage.session.resetsAt - usage.readAt)}, and then has ${work}% for work${enough}`;
+}
+
 const countText = ({ measured, fromHistory }) =>
   [measured && `${measured} measured`, fromHistory && `${fromHistory} from past conversations, rough`]
     .filter(Boolean)
@@ -92,7 +101,8 @@ function start(usage, store, args) {
   const { max, maxWeek } = args;
   const room = budget.allocate(usage.session.used, max);
   const expected = estimate([...store.readCosts(), ...store.readHistory()], args);
-  const result = budget.verdict(levelFor(usage, max, maxWeek), room.work, expected);
+  const level = levelFor(usage, args);
+  const result = budget.verdict(level, room.work, expected);
 
   printUsage(usage);
   console.log(limitLine('5h', max));
@@ -104,8 +114,22 @@ function start(usage, store, args) {
       : 'estimate: none yet'
   );
   console.log(`verdict: ${VERDICT[result]}`);
+  // A new 5-hour window doesn't help against a weekly limit.
+  const weekFull = budget.currentLimits(usage, args, usage.readAt).some((l) => l.key !== 'session' && l.level === 'stop');
+  if (['blocked', 'too-big', 'tight'].includes(result) && usage.session.resetsAt && !weekFull) {
+    console.log(waitingLine(usage, max, expected));
+  }
   if (result === 'blocked') return;
+  if (level !== 'ok') {
+    console.log(`status: ${level.toUpperCase()}`);
+    console.log(`next: ${NEXT_AT_START[level]}`);
+  }
 
+  const unfinished = store.readTask(args.session);
+  if (unfinished) {
+    recordCost(store, advance(unfinished, usage), 'stopped', usage);
+    console.log(`note: the ${unfinished.size} ${unfinished.type} task before this one was never finished, so it was saved as stopped`);
+  }
   store.saveTask(args.session, {
     startedAt: usage.readAt,
     type: args.type,
@@ -144,7 +168,7 @@ function step(usage, store, args) {
   const task = advance(before, usage);
   store.saveTask(args.session, task);
 
-  const level = levelFor(usage, task.max, task.maxWeek);
+  const level = levelFor(usage, task);
   const workLeft = Math.max(0, task.workEnd - usage.session.used);
   printUsage(usage);
   if (task.reset) console.log('note: the 5h window reset during this task, so the limit now applies to the new window');
@@ -154,16 +178,13 @@ function step(usage, store, args) {
   console.log(`next: ${wrapUp ? 'The work share is used up. Run the tests and wrap up with what is done. ' : ''}${wrapUp && level === 'ok' ? '' : NEXT[level]}`.trim());
 }
 
-function finish(usage, store, args) {
-  const before = store.readTask(args.session);
-  if (!before) fail('no task is running in this session, nothing to finish');
-  const task = advance(before, usage);
+function recordCost(store, task, status, usage) {
   store.addCost({
     at: new Date(usage.readAt).toISOString(),
     type: task.type,
     size: task.size,
     model: task.model,
-    status: args.status,
+    status,
     spent: task.total.session.spent,
     exact: task.total.session.exact,
     spentWeek: task.total.week.spent,
@@ -171,6 +192,13 @@ function finish(usage, store, args) {
     estimate: task.estimate,
     minutes: Math.round((usage.readAt - task.startedAt) / 60_000),
   });
+}
+
+function finish(usage, store, args) {
+  const before = store.readTask(args.session);
+  if (!before) fail('no task is running in this session, nothing to finish');
+  const task = advance(before, usage);
+  recordCost(store, task, args.status, usage);
   store.clearTask(args.session);
 
   printUsage(usage);
@@ -274,6 +302,13 @@ function main() {
   if (args.command === 'history-save') return saveHistory(store, args);
   if (args.command === 'report') return console.log(report(store.readCosts(), store.readHistory()).join('\n'));
   const usage = readUsage();
+  if (!usage.ok && args.command === 'finish') {
+    // The task's limit must not stay in force after the task.
+    store.clearTask(args.session);
+    console.log(`usage: unavailable, ${usage.reason}`);
+    console.log('cost: unknown, so nothing was saved for future estimates');
+    return;
+  }
   if (!usage.ok) return carryOn(usage.reason);
   store.saveUsage(usage);
   ({ check, start, step, finish, history: listHistory })[args.command](usage, store, args);
