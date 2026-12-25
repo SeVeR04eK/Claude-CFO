@@ -110,7 +110,7 @@ function start(usage, store, args) {
   console.log(`room: ${room.available}% (${room.work}% for work, ${room.reserve}% reserved for tests and the handoff)`);
   console.log(
     expected
-      ? `estimate: about ${expected.typical}% (range ${expected.low}-${expected.high}%, ${countText(expected)}, ${expected.basis})`
+      ? `estimate: ${budget.about(expected.typical)} (range ${expected.low}-${expected.high}%, ${countText(expected)}, ${expected.basis})`
       : 'estimate: none yet'
   );
   console.log(`verdict: ${VERDICT[result]}`);
@@ -160,7 +160,7 @@ function advance(task, usage) {
   };
 }
 
-const spentText = ({ spent, exact }) => `${exact ? '' : 'at least '}${spent}%`;
+const spentText = ({ spent, exact }) => (exact ? budget.percent(spent) : `at least ${spent}%`);
 
 function step(usage, store, args) {
   const before = store.readTask(args.session);
@@ -202,7 +202,7 @@ function finish(usage, store, args) {
   store.clearTask(args.session);
 
   printUsage(usage);
-  const guess = task.estimate === null ? 'no estimate' : `estimated ${task.estimate}%`;
+  const guess = task.estimate === null ? 'no estimate' : `estimated ${budget.percent(task.estimate)}`;
   console.log(`cost: ${spentText(task.total.session)} of the 5h limit (${guess}), ${spentText(task.total.week)} of the week`);
   const counts = args.status === 'done' && task.total.session.exact;
   console.log(counts ? 'saved: will be used for future estimates' : 'saved: not used for estimates, because it is a partial measurement');
@@ -252,7 +252,7 @@ function saveHistory(store, args) {
     for (const size of SIZES) {
       const e = estimate(records.filter((r) => r.type === type), { type, size });
       if (e && e.basis.startsWith('same type')) {
-        console.log(`${type}/${size}: about ${e.typical}% (range ${e.low}-${e.high}%, ${e.fromHistory} tasks)`);
+        console.log(`${type}/${size}: ${budget.about(e.typical)} (range ${e.low}-${e.high}%, ${e.fromHistory} tasks)`);
       }
     }
   }

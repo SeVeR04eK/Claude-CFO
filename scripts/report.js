@@ -1,6 +1,7 @@
 'use strict';
 // Turns the recorded tasks into a readable summary. Pure: records in, lines out.
 
+const { percent, about } = require('./budget');
 const { TYPES, SIZES, estimate } = require('./estimator');
 
 const RECENT = 5;
@@ -19,7 +20,7 @@ function costLines(records) {
       const e = estimate(own, { type, size });
       if (!e) continue;
       const source = [e.measured && `${e.measured} measured`, e.fromHistory && `${e.fromHistory} rough`].filter(Boolean);
-      lines.push(`${type}/${size}: about ${e.typical}%, range ${e.low}-${e.high}% (${source.join(', ')})`);
+      lines.push(`${type}/${size}: ${about(e.typical)}, range ${e.low}-${e.high}% (${source.join(', ')})`);
     }
   }
   return lines;
@@ -35,8 +36,8 @@ function accuracyLine(costs) {
 
 function recentLines(costs) {
   return costs.slice(-RECENT).reverse().map((r) => {
-    const spent = `${r.exact ? '' : 'at least '}${r.spent}%`;
-    const guess = Number.isFinite(r.estimate) ? `estimated ${r.estimate}%` : 'no estimate';
+    const spent = r.exact ? percent(r.spent) : `at least ${r.spent}%`;
+    const guess = Number.isFinite(r.estimate) ? `estimated ${percent(r.estimate)}` : 'no estimate';
     return `${r.at.slice(0, 10)} ${r.type}/${r.size}: ${spent}, ${guess}${r.status === 'stopped' ? ', stopped early' : ''}`;
   });
 }

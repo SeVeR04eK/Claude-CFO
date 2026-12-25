@@ -81,6 +81,16 @@ test('a task that was never finished is saved as stopped when the next one start
   assert.match(c.run('report').out, /ui\/large: 20%, no estimate, stopped early/);
 });
 
+test('a cost too small to measure is not shown as free', (t) => {
+  const c = setup(t);
+  c.setUsage(5);
+  c.run('start', '--type', 'docs', '--size', 'small');
+  assert.match(c.run('step').out, /spent on this task: under 1%/);
+  assert.match(c.run('finish', '--status', 'done').out, /cost: under 1% of the 5h limit \(no estimate\), under 1% of the week/);
+  assert.match(c.run('start', '--type', 'docs', '--size', 'small').out, /estimate: under 1% \(range 0-0%, 1 measured/);
+  assert.match(c.run('report').out, /docs\/small: under 1%, range 0-0%/);
+});
+
 test('the weekly limit counts too', (t) => {
   const c = setup(t);
   c.setUsage(5, 10);
