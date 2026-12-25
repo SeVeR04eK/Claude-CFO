@@ -9,7 +9,7 @@
 
 const { spawn } = require('node:child_process');
 const { GUARD_ENV, readUsage } = require('./usage');
-const { thresholds, levelOf, isHigher, sameWindow } = require('./budget');
+const { currentLimits, isHigher, sameWindow } = require('./budget');
 const { openStorage } = require('./storage');
 
 const MINUTE = 60_000;
@@ -30,17 +30,6 @@ const ADVICE = {
 const SUBAGENT_STOP =
   'Stop now: end your turn with a handoff that says what you did, what is left, which files you changed and ' +
   'what is unfinished. Only your final message reaches the main conversation.';
-
-// The two limits as they stand now. A window whose reset time has passed is empty again.
-function currentLimits(usage, task, now) {
-  const limits = [
-    { key: 'session', name: '5-hour limit', window: usage.session, max: task?.max ?? 100 },
-    { key: 'week', name: 'weekly limit', window: usage.week, max: task?.maxWeek ?? 100 },
-  ];
-  return limits
-    .filter(({ window }) => window && !(window.resetsAt && window.resetsAt <= now))
-    .map((limit) => ({ ...limit, level: levelOf(limit.window.used, thresholds(limit.max)) }));
-}
 
 function describe({ name, window, max }) {
   const cap = max < 100 ? ` of the ${max}% the user allowed` : '';

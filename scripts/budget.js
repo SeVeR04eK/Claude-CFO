@@ -41,6 +41,23 @@ const isHigher = (a, b) => LEVELS.indexOf(a) > LEVELS.indexOf(b);
 
 const worst = (...levels) => LEVELS[Math.max(...levels.map((l) => LEVELS.indexOf(l)))];
 
+// Every limit that applies now, with its level. A weekly limit for one model counts only while
+// that model does the task. A window whose reset time has passed is empty again.
+function currentLimits(usage, task, now) {
+  const model = task?.model?.toLowerCase() || '';
+  const maxWeek = task?.maxWeek ?? 100;
+  const isUsed = ({ scope }) => model.includes(scope.split(' ')[0].toLowerCase()); // "Opus" or "Opus only"
+  return [
+    { key: 'session', name: '5-hour limit', window: usage.session, max: task?.max ?? 100 },
+    { key: 'week', name: 'weekly limit', window: usage.week, max: maxWeek },
+    ...(usage.perModel || [])
+      .filter(isUsed)
+      .map((window) => ({ key: `week ${window.scope}`, name: `weekly ${window.scope} limit`, window, max: maxWeek })),
+  ]
+    .filter(({ window }) => window && !(window.resetsAt && window.resetsAt <= now))
+    .map((limit) => ({ ...limit, level: levelOf(limit.window.used, thresholds(limit.max)) }));
+}
+
 function allocate(used, max) {
   const available = Math.max(0, max - used);
   const reserve = Math.ceil((available * RESERVE) / 100);
@@ -71,4 +88,6 @@ function addSpent(total, before, after) {
   return { spent: total.spent + after.used, exact: false, reset: true };
 }
 
-module.exports = { resolveMax, thresholds, levelOf, isHigher, worst, allocate, verdict, sameWindow, addSpent };
+module.exports = {
+  resolveMax, thresholds, levelOf, isHigher, worst, currentLimits, allocate, verdict, sameWindow, addSpent,
+};

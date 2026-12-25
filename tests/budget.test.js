@@ -27,6 +27,16 @@ test('levels start exactly at their threshold', () => {
   assert.equal(b.worst('ok', 'finish', 'warn'), 'finish');
 });
 
+test('a weekly limit for one model counts only for tasks on that model', () => {
+  const window = (used, extra) => ({ used, resetsAt: 1000, ...extra });
+  const usage = { session: window(10), week: window(20), perModel: [window(96, { scope: 'Fable' }), window(85, { scope: 'Opus only' })] };
+  const levels = (task, now = 0) => b.currentLimits(usage, task, now).map((l) => l.level);
+  assert.deepEqual(levels(null), ['ok', 'ok']);
+  assert.deepEqual(levels({ max: 100, maxWeek: 100, model: 'claude-fable-5-2' }), ['ok', 'ok', 'stop']);
+  assert.deepEqual(levels({ max: 100, maxWeek: 100, model: 'claude-opus-5-6' }), ['ok', 'ok', 'warn']);
+  assert.deepEqual(levels(null, 1001), [], 'finished windows are empty again');
+});
+
 test('a fifth of the room is reserved', () => {
   assert.deepEqual(b.allocate(10, 50), { available: 40, reserve: 8, work: 32, workEnd: 42 });
   assert.deepEqual(b.allocate(60, 50), { available: 0, reserve: 0, work: 0, workEnd: 60 });

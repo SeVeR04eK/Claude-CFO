@@ -66,11 +66,9 @@ function printUsage(usage) {
   for (const w of usage.perModel) console.log(describe(`week, ${w.scope} only`, w, usage.readAt));
 }
 
-// The task's level is set by whichever window is closer to its limit.
-function levelFor(usage, max, maxWeek) {
-  const week = usage.week ? budget.levelOf(usage.week.used, budget.thresholds(maxWeek)) : 'ok';
-  return budget.worst(budget.levelOf(usage.session.used, budget.thresholds(max)), week);
-}
+// The task's level is set by whichever window is closest to its limit.
+const levelFor = (usage, task) =>
+  budget.worst('ok', ...budget.currentLimits(usage, task, usage.readAt).map((l) => l.level));
 
 function limitLine(name, max) {
   const t = budget.thresholds(max);
@@ -92,7 +90,7 @@ function start(usage, store, args) {
   const { max, maxWeek } = args;
   const room = budget.allocate(usage.session.used, max);
   const expected = estimate([...store.readCosts(), ...store.readHistory()], args);
-  const result = budget.verdict(levelFor(usage, max, maxWeek), room.work, expected);
+  const result = budget.verdict(levelFor(usage, args), room.work, expected);
 
   printUsage(usage);
   console.log(limitLine('5h', max));
@@ -144,7 +142,7 @@ function step(usage, store, args) {
   const task = advance(before, usage);
   store.saveTask(args.session, task);
 
-  const level = levelFor(usage, task.max, task.maxWeek);
+  const level = levelFor(usage, task);
   const workLeft = Math.max(0, task.workEnd - usage.session.used);
   printUsage(usage);
   if (task.reset) console.log('note: the 5h window reset during this task, so the limit now applies to the new window');

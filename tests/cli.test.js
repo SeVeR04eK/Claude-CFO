@@ -49,6 +49,18 @@ test('the weekly limit counts too', (t) => {
   assert.match(c.run('step').out, /status: STOP/);
 });
 
+test('a weekly limit for the model in use counts too', (t) => {
+  const c = setup(t);
+  c.setRaw(
+    'Current session: 5% used · resets Dec 25, 6:40pm (UTC)\n' +
+      'Current week (all models): 10% used · resets Dec 26, 7pm (UTC)\n' +
+      'Current week (Fable): 97% used · resets Dec 26, 7pm (UTC)\n'
+  );
+  const start = (model) => c.run('start', '--type', 'fix', '--size', 'small', '--model', model).out;
+  assert.match(start('claude-fable-5-2'), /verdict: BLOCKED/);
+  assert.match(start('claude-opus-5-6'), /verdict: UNKNOWN/);
+});
+
 test('a task cannot start once the limit is reached', (t) => {
   const c = setup(t);
   c.setUsage(48);
