@@ -36,7 +36,7 @@ test('silent below the first threshold, then one warning per level', () => {
 test('uses the limit of the running task', () => {
   const task = { max: 50, maxWeek: 100 };
   const result = decide(prompt, { usage: reading(41), task, warned: null, now: NOW });
-  assert.match(text(result), /41% used of the 50% the user allowed.*run its step command/);
+  assert.match(text(result), /41% used of the 50% the user allowed.*run its step command.*or finish it/);
   assert.equal(decide(prompt, { usage: reading(41), task: null, warned: null, now: NOW }).output, undefined);
 });
 
@@ -58,6 +58,27 @@ test('blocks subagents only once a limit is reached', () => {
   const { output } = decide(launch, { usage: reading(95), task: null, warned: null, now: NOW });
   assert.equal(output.permissionDecision, 'deny');
   assert.match(output.permissionDecisionReason, /5-hour limit: 95% used/);
+});
+
+test('runs for tools that can use much of a limit, and only for those', () => {
+  const { hooks } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'hooks', 'hooks.json'), 'utf8'));
+  const runsFor = (event, tool) => {
+    const { matcher } = hooks[event][0];
+    // Claude Code compares plain lists by name and uses everything else as a regular expression.
+    return /^[\w|]+$/.test(matcher) ? matcher.split('|').includes(tool) : new RegExp(matcher).test(tool);
+  };
+  for (const tool of ['Agent', 'Task', 'Workflow']) {
+    assert.ok(runsFor('PreToolUse', tool), tool);
+    assert.ok(runsFor('PostToolUse', tool), tool);
+  }
+  for (const tool of ['Edit', 'Bash', 'PowerShell', 'WebSearch', 'mcp__github__search']) {
+    assert.ok(!runsFor('PreToolUse', tool), tool);
+    assert.ok(runsFor('PostToolUse', tool), tool);
+  }
+  for (const tool of ['Read', 'Grep', 'TaskCreate', 'TodoWrite', 'ListAgents']) {
+    assert.ok(!runsFor('PreToolUse', tool), tool);
+    assert.ok(!runsFor('PostToolUse', tool), tool);
+  }
 });
 
 test('a subagent only hears about the last level', () => {
