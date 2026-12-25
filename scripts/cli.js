@@ -5,9 +5,10 @@
 //   cli.js start  --type <type> --size <size> [--max N | --keep N] [--max-week N] [--model ID]
 //   cli.js step
 //   cli.js finish --status done|stopped
+//   cli.js report                             costs per kind of task, and how good the estimates were
 //   cli.js history                            list past requests for labelling
 //   cli.js history-save --labels "1-3=feature/large 4=skip"
-// Every command also needs --data <folder>, and all but check need --session <id>.
+// Every command also needs --data <folder>, and all but check and report need --session <id>.
 //
 // Exit code 0 covers "usage can't be read" too, so a broken check never blocks work.
 // Exit code 2 means the command itself was wrong.
@@ -18,8 +19,9 @@ const budget = require('./budget');
 const { TYPES, SIZES, estimate } = require('./estimator');
 const { openStorage } = require('./storage');
 const history = require('./history');
+const { report } = require('./report');
 
-const COMMANDS = ['check', 'start', 'step', 'finish', 'history', 'history-save'];
+const COMMANDS = ['check', 'start', 'step', 'finish', 'report', 'history', 'history-save'];
 const NEXT = {
   ok: 'Continue with the next step.',
   warn: 'Create or update HANDOFF.md now. Do the essential steps only, and ask the user before starting anything large.',
@@ -241,7 +243,7 @@ function readArgs(argv) {
     if (values[name]?.includes('${')) throw new Error(`--${name} was not filled in: ${values[name]}`);
   }
   if (!values.data) throw new Error('--data is required');
-  if (command !== 'check' && !values.session) throw new Error('--session is required');
+  if (!['check', 'report'].includes(command) && !values.session) throw new Error('--session is required');
 
   const oneOf = (name, allowed) => {
     if (!allowed.includes(values[name])) throw new Error(`--${name} must be one of: ${allowed.join(', ')}`);
@@ -265,6 +267,7 @@ function main() {
   }
   const store = openStorage(args.data);
   if (args.command === 'history-save') return saveHistory(store, args);
+  if (args.command === 'report') return console.log(report(store.readCosts(), store.readHistory()).join('\n'));
   const usage = readUsage();
   if (!usage.ok) {
     console.log(`usage: unavailable, ${usage.reason}`);

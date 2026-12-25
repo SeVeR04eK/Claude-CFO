@@ -16,6 +16,7 @@ Unofficial. Not affiliated with Anthropic.
 | `/cfo:plan <task>` | Plans the task, does it, and re-checks usage between steps |
 | `/cfo:plan --max 50 <task>` | The same, but the 5-hour window may only reach 50% |
 | `/cfo:plan --keep 30 <task>` | Leaves 30% of the window unused (same as `--max 70`) |
+| `/cfo:report` | Shows what each kind of task costs you, and how good the estimates were |
 
 `--max-week N` does the same as `--max` for the weekly limit.
 
