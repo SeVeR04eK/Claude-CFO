@@ -36,6 +36,8 @@ function levelOf(used, limits) {
   return 'ok';
 }
 
+const isHigher = (a, b) => LEVELS.indexOf(a) > LEVELS.indexOf(b);
+
 const worst = (...levels) => LEVELS[Math.max(...levels.map((l) => LEVELS.indexOf(l)))];
 
 function allocate(used, max) {
@@ -68,4 +70,4 @@ function addSpent(total, before, after) {
   return { spent: total.spent + after.used, exact: false, reset: true };
 }
 
-module.exports = { resolveMax, thresholds, levelOf, worst, allocate, verdict, sameWindow, addSpent };
+module.exports = { resolveMax, thresholds, levelOf, isHigher, worst, allocate, verdict, sameWindow, addSpent };
