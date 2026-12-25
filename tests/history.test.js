@@ -45,6 +45,44 @@ test('splits sessions into requests and leaves out the running one', () => {
   assert.deepEqual(items.map((i) => [i.id, i.text, i.units]), [[1, 'newer', 5], [2, 'first', 3], [3, 'second', 4]]);
 });
 
+test('shows only the end of a very long session', () => {
+  const session = 'a';
+  const count = h.MAX_PROMPTS + 30;
+  const prompts = Array.from({ length: count }, (_, i) => ({ session, at: 10 * i, text: `request ${i}` }));
+  const responses = prompts.map((p) => ({ session, at: p.at + 1, model: 'claude-opus-5-6', units: 1 }));
+  const items = h.splitRequests({ prompts, responses }, 'now');
+  assert.equal(items.length, h.MAX_PROMPTS);
+  assert.equal(items.at(-1).text, `request ${count - 1}`);
+});
+
+test('reads recent sessions with their subagents, and old ones only while the list is short', (t) => {
+  const root = path.join(setup(t).dir, 'projects');
+  const log = (file, prompts, daysAgo) => {
+    const at = new Date(Date.now() - daysAgo * 24 * 60 * MINUTE);
+    const session = file.split('/')[1].replace('.jsonl', '');
+    const lines = Array.from({ length: prompts }, (_, i) => ({ type: 'user', uuid: `${file}-${i}`, message: { content: 'do it' } }));
+    lines.push({ type: 'assistant', message: { id: file, model: 'claude-opus-5-6', usage: { output_tokens: 1 } } });
+    lines.push({ type: 'user', uuid: `${file}-tool`, message: { content: [{ type: 'tool_result', content: 'x' }] } });
+    const text = lines.map((l) => JSON.stringify({ sessionId: session, timestamp: at.toISOString(), ...l })).join('\n');
+    const full = path.join(root, file);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, text);
+    fs.utimesSync(full, at, at);
+  };
+  log('p/new.jsonl', 5, 0);
+  log('p/new/subagents/agent-1.jsonl', 0, 0);
+  log('p/week.jsonl', 400, 7);
+  log('q/month.jsonl', 5, 30);
+
+  const day = 24 * 60 * MINUTE;
+  const count = (since) => {
+    const logs = h.readLogs({ root, since });
+    return [logs.prompts.length, logs.responses.length];
+  };
+  assert.deepEqual(count(Date.now() - day), [405, 3], 'the oldest session is not needed');
+  assert.deepEqual(count(Date.now() - 60 * day), [410, 4], 'everything since the given time is read');
+});
+
 test('calibrates from the current window only, and not from too little usage', () => {
   const end = 100 * 60 * MINUTE;
   const responses = [{ at: end - 10 * MINUTE, units: 30 }, { at: end - 6 * 60 * MINUTE, units: 999 }];

@@ -181,7 +181,7 @@ function finish(usage, store, args) {
 }
 
 function listHistory(usage, store, args) {
-  const logs = history.readLogs();
+  const logs = history.readLogs({ since: history.windowStart(usage.session.resetsAt) });
   const scale = history.calibrate(logs.responses, usage.session);
   if (scale.reason) {
     console.log(`history: can't be measured yet, because ${scale.reason}`);
