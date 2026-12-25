@@ -53,8 +53,8 @@ waiting: the 5h window resets in 2h 10m, and then has 40% for work, enough for t
 | `/cfo:report` | Shows what each kind of task costs you, and how good the estimates were |
 | `/cfo:init` | Makes first estimates from your past conversations, normally run once |
 
-`--max-week N` does the same as `--max` for the weekly limits. Claude also uses these skills by itself when
-they fit, for example when you ask how much of your limit is left.
+`--max-week N` does the same as `--max` for the weekly limits. Claude also uses all of these except `/cfo:init`
+by itself when they fit, for example when you ask how much of your limit is left.
 
 ## How the limit works
 
