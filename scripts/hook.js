@@ -144,7 +144,10 @@ function main() {
   if (mayPrint) console.log(JSON.stringify({ hookSpecificOutput: output }));
 
   if (needsRefresh(usage, task, now) && store.lockRefresh(now)) {
-    spawn(process.execPath, [__filename, '--refresh'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    // Runs in the data folder, because Windows can't delete a folder that a process runs in. In the
+    // project folder it would stop Claude from removing the worktree of a finished subagent.
+    const options = { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true };
+    spawn(process.execPath, [__filename, '--refresh'], options).unref();
   }
 }
 

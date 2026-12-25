@@ -43,7 +43,9 @@ Add a limit only when the user gave one:
 If the user's wording could mean either "use up to" or "leave", ask which one. Never put the task text
 in the command.
 
-Follow the printed verdict. On BLOCKED or TOO BIG, talk to the user before doing any work.
+Follow the printed verdict, and the `next:` line if there is one. On BLOCKED or TOO BIG, talk to the user
+before doing any work, and offer to wait if the `waiting:` line says that this helps. If nobody can answer,
+as in an unattended run, do the most valuable part that fits, or nothing on BLOCKED, and hand off the rest.
 
 ## 3. Plan
 
@@ -54,6 +56,8 @@ Split the task into steps that each leave the project working. Order them like t
 3. Tests for that core
 4. Extras: edge polish, refactoring, docs
 
+If the task is too big for one window, plan the part that fits now. The rest goes into `HANDOFF.md`.
+
 Show the user the usage line, the verdict and the steps in a few lines, then start. Wait for an answer only
 if the verdict says to.
 
@@ -62,15 +66,17 @@ if the verdict says to.
 After each step, run `CLI step` and follow its `next:` line. Judge whether the next step fits from what
 the earlier ones cost.
 
-- Don't check in the middle of a step, or after trivial ones. Each check takes about 6 seconds.
+- Don't check in the middle of a step, or after trivial ones. Each check takes a few seconds.
+- Subagents use the same limits. Start one only when it saves more than it costs, for example to keep long
+  output out of this conversation.
 - Don't comment on usage while the status is OK.
 - If usage is unavailable, tell the user once and carry on without a budget.
 
 ## 5. Hand off
 
-At the first WARN, write `HANDOFF.md` in the project root using the template at the end,
-and keep it current after each step. If a `HANDOFF.md` that this task didn't write already exists, ask
-before replacing it.
+At the first WARN, or when part of the task has to wait, write `HANDOFF.md` in the project root using the
+template at the end, and keep it current after each step. If a `HANDOFF.md` that this task didn't write
+already exists, ask before replacing it. Don't commit it unless the user wants that.
 
 The handoff must make sense to a new session that has seen none of this conversation.
 
@@ -78,7 +84,8 @@ The handoff must make sense to a new session that has seen none of this conversa
 
 - Everything done: `CLI finish --status done`. If this task wrote or continued a `HANDOFF.md`, say
   that it is no longer needed.
-- Stopped early for any reason: complete `HANDOFF.md`, then `CLI finish --status stopped`.
+- Stopped early for any reason: complete `HANDOFF.md`, then `CLI finish --status stopped`. Tell the user
+  they can continue later, in a new session too, with `/cfo:plan continue from HANDOFF.md`.
 
 Use `done` only when the whole task is finished, because those costs become future estimates.
 
