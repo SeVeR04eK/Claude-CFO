@@ -1,6 +1,6 @@
 {
   "name": "cfo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Plans tasks to fit your Claude 5-hour and weekly usage limits, and learns what each kind of task really costs.",
   "author": { "name": "Andrii Severyn", "url": "https://github.com/SeVeR04eK" },
   "homepage": "https://github.com/SeVeR04eK/Claude-CFO",

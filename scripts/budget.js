@@ -1,12 +1,13 @@
 'use strict';
 // All budget arithmetic. Pure functions: no files, no processes, no clock.
 
+const { ENOUGH_MEASURED } = require('./estimator');
+
 const WARN = 80;
 const FINISH = 90;
 const STOP = 95;
 const RESERVE = 20; // percent of the available room kept for tests and the handoff
 const LEVELS = ['ok', 'warn', 'finish', 'stop'];
-const MIN_SAMPLES = 3;
 const HOUR = 3_600_000;
 
 // "--max 50" allows usage up to 50%. "--keep 30" leaves 30%, the same as "--max 70".
@@ -50,8 +51,8 @@ function allocate(used, max) {
 function verdict(level, work, estimate) {
   if (level === 'stop') return 'blocked';
   if (!estimate) return 'unknown';
-  // One or two past tasks can fit by luck, so don't promise anything from them.
-  if (estimate.high <= work) return estimate.samples < MIN_SAMPLES ? 'likely' : 'fits';
+  // Few measured tasks can fit by luck, so don't promise anything from them.
+  if (estimate.high <= work) return estimate.measured < ENOUGH_MEASURED ? 'likely' : 'fits';
   return estimate.typical <= work ? 'tight' : 'too-big';
 }
 

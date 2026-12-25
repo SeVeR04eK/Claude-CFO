@@ -5,6 +5,8 @@
 //   cli.js start  --type <type> --size <size> [--max N | --keep N] [--max-week N] [--model ID]
 //   cli.js step
 //   cli.js finish --status done|stopped
+//   cli.js history                            list past requests for labelling
+//   cli.js history-save --labels "1-3=feature/large 4=skip"
 // Every command also needs --data <folder>, and all but check need --session <id>.
 //
 // Exit code 0 covers "usage can't be read" too, so a broken check never blocks work.
@@ -15,7 +17,9 @@ const { readUsage } = require('./usage');
 const budget = require('./budget');
 const { TYPES, SIZES, estimate } = require('./estimator');
 const { openStorage } = require('./storage');
+const history = require('./history');
 
+const COMMANDS = ['check', 'start', 'step', 'finish', 'history', 'history-save'];
 const NEXT = {
   ok: 'Continue with the next step.',
   warn: 'Create or update HANDOFF.md now. Do the essential steps only, and ask the user before starting anything large.',
@@ -24,7 +28,7 @@ const NEXT = {
 };
 const VERDICT = {
   fits: 'FITS. Do the whole task.',
-  likely: 'LIKELY FITS, but only one or two similar tasks were measured. Do the most valuable steps first.',
+  likely: 'LIKELY FITS, but fewer than three similar tasks were measured. Do the most valuable steps first.',
   tight: 'TIGHT. It usually fits, but not always. Do the most valuable steps first.',
   'too-big': 'TOO BIG. Tell the user, and agree on a smaller scope or a split before starting.',
   unknown: 'UNKNOWN. No similar task has been measured yet. Do the most valuable step first, then judge from its cost.',
@@ -72,10 +76,15 @@ function check(usage, store, args) {
   if (task) console.log(`${limitLine('5h', task.max)}, set by the current ${task.size} ${task.type} task`);
 }
 
+const countText = ({ measured, fromHistory }) =>
+  [measured && `${measured} measured`, fromHistory && `${fromHistory} from past conversations, rough`]
+    .filter(Boolean)
+    .join(' and ');
+
 function start(usage, store, args) {
   const { max, maxWeek } = args;
   const room = budget.allocate(usage.session.used, max);
-  const expected = estimate(store.readCosts(), args);
+  const expected = estimate([...store.readCosts(), ...store.readHistory()], args);
   const result = budget.verdict(levelFor(usage, max, maxWeek), room.work, expected);
 
   printUsage(usage);
@@ -84,7 +93,7 @@ function start(usage, store, args) {
   console.log(`room: ${room.available}% (${room.work}% for work, ${room.reserve}% reserved for tests and the handoff)`);
   console.log(
     expected
-      ? `estimate: about ${expected.typical}% (range ${expected.low}-${expected.high}%, ${expected.samples} past, ${expected.basis})`
+      ? `estimate: about ${expected.typical}% (range ${expected.low}-${expected.high}%, ${countText(expected)}, ${expected.basis})`
       : 'estimate: none yet'
   );
   console.log(`verdict: ${VERDICT[result]}`);
@@ -164,6 +173,56 @@ function finish(usage, store, args) {
   console.log(counts ? 'saved: will be used for future estimates' : 'saved: not used for estimates, because it is a partial measurement');
 }
 
+function listHistory(usage, store, args) {
+  const logs = history.readLogs();
+  const scale = history.calibrate(logs.responses, usage.session);
+  if (scale.reason) {
+    console.log(`history: can't be measured yet, because ${scale.reason}`);
+    console.log('next: Tell the user why, and that /cfo:init will work later in a 5-hour window.');
+    return;
+  }
+  const items = history.splitRequests(logs, args.session);
+  if (!items.length) {
+    console.log('history: no past conversations with enough work in them');
+    return;
+  }
+  // Only the numbers are saved. The text below is shown once and forgotten.
+  store.saveScan({ unitsPerPercent: scale.unitsPerPercent, items: items.map(({ text, ...numbers }) => numbers) });
+
+  console.log(`history: ${items.length} requests, newest session first. Costs are off by ${scale.error}% or more.`);
+  let session = null;
+  for (const item of items) {
+    if (item.session !== session) {
+      session = item.session;
+      console.log(`\nsession of ${new Date(item.at).toISOString().slice(0, 10)}`);
+    }
+    const cost = (item.units / scale.unitsPerPercent).toFixed(1);
+    console.log(`${item.id} | ${cost}% | ${history.topModel(item.models)} | ${history.excerpt(item.text)}`);
+  }
+}
+
+function saveHistory(store, args) {
+  const scan = store.readScan();
+  if (!scan) fail('there is no list to label, run history first');
+  let records;
+  try {
+    records = history.applyLabels(args.labels, scan.items, scan.unitsPerPercent);
+  } catch (e) {
+    fail(e.message);
+  }
+  store.saveHistory(records);
+  store.clearScan();
+  console.log(`saved: ${records.length} past tasks`);
+  for (const type of TYPES) {
+    for (const size of SIZES) {
+      const e = estimate(records.filter((r) => r.type === type), { type, size });
+      if (e && e.basis.startsWith('same type')) {
+        console.log(`${type}/${size}: about ${e.typical}% (range ${e.low}-${e.high}%, ${e.fromHistory} tasks)`);
+      }
+    }
+  }
+}
+
 function readArgs(argv) {
   const string = { type: 'string' };
   const { values, positionals } = parseArgs({
@@ -171,12 +230,12 @@ function readArgs(argv) {
     allowPositionals: true,
     options: {
       data: string, session: string, type: string, size: string, model: string,
-      max: string, keep: string, 'max-week': string, status: string,
+      max: string, keep: string, 'max-week': string, status: string, labels: string,
     },
   });
   const [command, ...extra] = positionals;
   if (extra.length) throw new Error(`unexpected "${extra.join(' ')}"`);
-  if (!['check', 'start', 'step', 'finish'].includes(command)) throw new Error('command must be check, start, step or finish');
+  if (!COMMANDS.includes(command)) throw new Error(`command must be one of: ${COMMANDS.join(', ')}`);
   // A leftover "${...}" means Claude Code did not fill in the variable.
   for (const name of ['data', 'session']) {
     if (values[name]?.includes('${')) throw new Error(`--${name} was not filled in: ${values[name]}`);
@@ -187,6 +246,7 @@ function readArgs(argv) {
   const oneOf = (name, allowed) => {
     if (!allowed.includes(values[name])) throw new Error(`--${name} must be one of: ${allowed.join(', ')}`);
   };
+  if (command === 'history-save' && !values.labels) throw new Error('--labels is required');
   if (command === 'finish') oneOf('status', ['done', 'stopped']);
   if (command === 'start') {
     oneOf('type', TYPES);
@@ -204,6 +264,7 @@ function main() {
     fail(e.message);
   }
   const store = openStorage(args.data);
+  if (args.command === 'history-save') return saveHistory(store, args);
   const usage = readUsage();
   if (!usage.ok) {
     console.log(`usage: unavailable, ${usage.reason}`);
@@ -211,7 +272,7 @@ function main() {
     return;
   }
   store.saveUsage(usage);
-  ({ check, start, step, finish })[args.command](usage, store, args);
+  ({ check, start, step, finish, history: listHistory })[args.command](usage, store, args);
 }
 
 main();

@@ -33,9 +33,9 @@ test('a fifth of the room is reserved', () => {
 });
 
 test('verdict compares the estimate with the work share', () => {
-  const e = { typical: 12, high: 18, samples: 3 };
+  const e = { typical: 12, high: 18, measured: 3 };
   assert.equal(b.verdict('ok', 32, e), 'fits');
-  assert.equal(b.verdict('ok', 32, { ...e, samples: 2 }), 'likely');
+  assert.equal(b.verdict('ok', 32, { ...e, measured: 2 }), 'likely');
   assert.equal(b.verdict('ok', 15, e), 'tight');
   assert.equal(b.verdict('ok', 10, e), 'too-big');
   assert.equal(b.verdict('ok', 32, null), 'unknown');
@@ -58,7 +58,10 @@ test('estimates use the closest history and ignore partial measurements', () => 
   assert.equal(estimate([], want), null);
   assert.equal(estimate([rec(5, { status: 'stopped' }), rec(5, { exact: false })], want), null);
   assert.deepEqual(estimate([rec(8), rec(12), rec(18), rec(90, { model: 'sonnet' })], want),
-    { typical: 12, low: 8, high: 18, samples: 3, basis: 'same type, size and model' });
+    { typical: 12, low: 8, high: 18, measured: 3, fromHistory: 0, basis: 'same type, size and model' });
+  const past = [rec(40, { source: 'history' }), rec(50, { source: 'history' })];
+  assert.deepEqual([estimate([rec(8), ...past], want)].map((e) => [e.typical, e.measured, e.fromHistory]), [[40, 1, 2]]);
+  assert.equal(estimate([rec(8), rec(12), rec(18), ...past], want).typical, 12, 'enough measured tasks replace the history');
   assert.equal(estimate([rec(4, { model: 'sonnet' })], want).basis, 'same type and size, other models');
   assert.equal(estimate([rec(4, { type: 'ui' })], want).basis, 'same size, other task types');
 });
