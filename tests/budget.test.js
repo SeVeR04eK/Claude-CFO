@@ -72,6 +72,8 @@ test('estimates use the closest history and ignore partial measurements', () => 
   const past = [rec(40, { source: 'history' }), rec(50, { source: 'history' })];
   assert.deepEqual([estimate([rec(8), ...past], want)].map((e) => [e.typical, e.measured, e.fromHistory]), [[40, 1, 2]]);
   assert.equal(estimate([rec(8), rec(12), rec(18), ...past], want).typical, 12, 'enough measured tasks replace the history');
+  const cheaperNow = [...Array(20).fill(rec(60)), ...Array(10).fill(rec(12))];
+  assert.deepEqual([estimate(cheaperNow, want)].map((e) => [e.typical, e.high, e.measured]), [[12, 12, 10]], 'old tasks stop counting');
   assert.equal(estimate([rec(4, { model: 'sonnet' })], want).basis, 'same type and size, other models');
   assert.equal(estimate([rec(4, { type: 'ui' })], want).basis, 'same size, other task types');
 });
