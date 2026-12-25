@@ -123,6 +123,8 @@ test('the real hook refreshes in the background, then warns and blocks', async (
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   assert.equal(JSON.parse(fs.readFileSync(usageFile, 'utf8')).session.used, 96);
+  const cwd = fs.readFileSync(path.join(c.dir, 'cwd.txt'), 'utf8').trim();
+  assert.equal(path.basename(cwd), 'data', 'does not run in the project folder');
 
   const warning = JSON.parse(c.hook('PostToolUse', { tool_name: 'Bash' }).out).hookSpecificOutput;
   assert.equal(warning.hookEventName, 'PostToolUse');

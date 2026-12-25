@@ -21,10 +21,10 @@ function setup(t) {
   // The space and the Cyrillic letters are here on purpose: both have broken things before.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude cfo Андрей '));
   t.after(() => removeFolder(dir));
-  fs.writeFileSync(path.join(dir, 'claude.cmd'), '@echo %*> "%~dp0args.txt"\r\n@type "%~dp0usage.txt"\r\n');
+  fs.writeFileSync(path.join(dir, 'claude.cmd'), '@echo %*> "%~dp0args.txt"\r\n@cd > "%~dp0cwd.txt"\r\n@type "%~dp0usage.txt"\r\n');
   fs.writeFileSync(
     path.join(dir, 'claude'),
-    '#!/bin/sh\necho "$@" > "$(dirname "$0")/args.txt"\ncat "$(dirname "$0")/usage.txt"\n',
+    '#!/bin/sh\necho "$@" > "$(dirname "$0")/args.txt"\npwd > "$(dirname "$0")/cwd.txt"\ncat "$(dirname "$0")/usage.txt"\n',
     { mode: 0o755 }
   );
 
