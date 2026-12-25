@@ -3,7 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { parseUsage, parseReset } = require('../scripts/usage');
+const { findProgram, parseUsage, parseReset } = require('../scripts/usage');
+const { setup } = require('./helpers');
 
 const fixture = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 
@@ -39,4 +40,23 @@ test('reset times cross midnight, the new year and clock changes', () => {
   assert.equal(at('Oct 25, 7pm (Europe/Warsaw)', '2026-10-24T12:00:00Z'), '2026-10-25T18:00:00.000Z');
   assert.equal(parseReset('soon', Date.now()), null);
   assert.equal(parseReset('7pm (Not/AZone)', Date.now()), null);
+});
+
+test('prefers the running Claude Code, then the last known one, and ignores anything else', (t) => {
+  const { dir } = setup(t);
+  const [own, known, node] = ['own/claude', 'known/claude.exe', 'node.exe'].map((f) => path.join(dir, f));
+  for (const file of [own, known, node]) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '');
+  }
+  assert.equal(findProgram(known, { CLAUDE_CODE_EXECPATH: own }), own);
+  assert.equal(findProgram(known, { CLAUDE_CODE_EXECPATH: node }), known);
+  assert.equal(findProgram(path.join(dir, 'removed', 'claude'), {}), null);
+});
+
+test('checks usage without plugins and without saving a session', (t) => {
+  const c = setup(t);
+  c.setUsage(5);
+  c.run('check');
+  assert.match(fs.readFileSync(path.join(c.dir, 'args.txt'), 'utf8'), /-p \/usage --safe-mode --no-session-persistence/);
 });

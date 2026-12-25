@@ -21,12 +21,17 @@ function setup(t) {
   // The space and the Cyrillic letters are here on purpose: both have broken things before.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude cfo Андрей '));
   t.after(() => removeFolder(dir));
-  fs.writeFileSync(path.join(dir, 'claude.cmd'), '@type "%~dp0usage.txt"\r\n');
-  fs.writeFileSync(path.join(dir, 'claude'), '#!/bin/sh\ncat "$(dirname "$0")/usage.txt"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'claude.cmd'), '@echo %*> "%~dp0args.txt"\r\n@type "%~dp0usage.txt"\r\n');
+  fs.writeFileSync(
+    path.join(dir, 'claude'),
+    '#!/bin/sh\necho "$@" > "$(dirname "$0")/args.txt"\ncat "$(dirname "$0")/usage.txt"\n',
+    { mode: 0o755 }
+  );
 
   const data = path.join(dir, 'data');
   const env = { ...process.env, CLAUDE_PLUGIN_DATA: data };
   delete env.CLAUDE_CFO_REFRESHING;
+  delete env.CLAUDE_CODE_EXECPATH; // it names the real `claude`, which would win over the fake one
   const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path');
   env[pathKey] = dir + path.delimiter + env[pathKey];
 

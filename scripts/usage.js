@@ -2,10 +2,15 @@
 // Reads subscription usage from Claude Code's own `/usage` command.
 // These are plan limits in percent, not token prices or API costs.
 
-const { execSync } = require('node:child_process');
+const { execFileSync, execSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
 
 // Set on the nested `claude` process so this plugin's hook can ignore it.
 const GUARD_ENV = 'CLAUDE_CFO_REFRESHING';
+// Safe mode leaves out the user's plugins, hooks and MCP servers. A check then takes half the
+// time and doesn't set any of them off. Without saved sessions, checks stay out of --resume.
+const ARGS = ['-p', '/usage', '--safe-mode', '--no-session-persistence'];
 
 const LINE = /^\s*Current (session|week)(?: \(([^)]+)\))?:\s*(\d+(?:\.\d+)?)% used(.*)$/gm;
 const RESET =
@@ -84,27 +89,39 @@ function parseUsage(text, now = Date.now()) {
   };
 }
 
+// IDE extensions bring their own `claude`, which may not be on PATH. Claude Code tells its shell
+// commands where it is, but not its hooks, so the hook passes on what an earlier check found.
+// The variable can also name `node`, for installs that run on it.
+function findProgram(known, env = process.env) {
+  const usable = (file) => file && /^claude(\.exe)?$/i.test(path.basename(file)) && fs.existsSync(file);
+  return [env.CLAUDE_CODE_EXECPATH, known].find(usable) || null;
+}
+
 // Never throws: if usage can't be read, work should carry on without a budget.
-function readUsage() {
+function readUsage(knownProgram) {
   const readAt = Date.now();
+  const program = findProgram(knownProgram);
+  const options = {
+    encoding: 'utf8',
+    timeout: 60_000,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, [GUARD_ENV]: '1' },
+  };
   let output;
   try {
-    // Goes through a shell because `claude` may be an .exe or a .cmd shim.
-    output = execSync('claude -p "/usage"', {
-      encoding: 'utf8',
-      timeout: 60_000,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, [GUARD_ENV]: '1' },
-    });
+    // `claude` on PATH may be a .cmd file, which only a shell can start.
+    output = program ? execFileSync(program, ARGS, options) : execSync(`claude ${ARGS.join(' ')}`, options);
   } catch (e) {
-    return { ok: false, readAt, reason: `"claude -p /usage" failed: ${String(e.message).split('\n')[0]}` };
+    const detail = String(e.stderr || e.message).trim().split('\n')[0];
+    return { ok: false, readAt, program, reason: `"claude -p /usage" failed: ${detail}` };
   }
   const usage = parseUsage(output, readAt);
   if (!usage.session) {
-    return { ok: false, readAt, reason: 'no 5-hour figure in the /usage output (API key login, or a changed format)' };
+    const reason = 'no 5-hour figure in the /usage output (API key login, or a changed format)';
+    return { ok: false, readAt, program, reason };
   }
-  return { ok: true, readAt, ...usage };
+  return { ok: true, readAt, program, ...usage };
 }
 
-module.exports = { GUARD_ENV, parseReset, parseUsage, readUsage };
+module.exports = { GUARD_ENV, findProgram, parseReset, parseUsage, readUsage };
