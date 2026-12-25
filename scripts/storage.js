@@ -11,6 +11,7 @@ const path = require('node:path');
 
 const MINUTE = 60_000;
 const LOCK_EXPIRES = 2 * MINUTE; // longer than reading usage can take
+const SAME_MOMENT = 10_000;
 const KEEP_SESSIONS = 7 * 24 * 60 * MINUTE;
 
 function openStorage(dir) {
@@ -65,6 +66,24 @@ function openStorage(dir) {
     clearTask: (session) => remove(sessionFile(session)),
     readWarned: (reader) => readJson(warnedFile(reader)),
     saveWarned: (reader, warned) => writeJson(warnedFile(reader), warned),
+    // Tools can run in parallel, and then several hooks want to give the same warning at the
+    // same moment. Only one of them can create the file, so only one gets to speak.
+    claimWarning(reader, now) {
+      const file = path.join(dir, 'warned', `${path.basename(warnedFile(reader), '.json')}.claim`);
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, '', { flag: 'wx' });
+        return true;
+      } catch {
+        try {
+          if (now - fs.statSync(file).mtimeMs < SAME_MOMENT) return false;
+          fs.utimesSync(file, now / 1000, now / 1000);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    },
     lockRefresh(now) {
       if (createLock()) return true;
       try {

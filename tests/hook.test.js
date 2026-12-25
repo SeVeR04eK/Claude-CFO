@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const { decide, needsRefresh } = require('../scripts/hook');
 const { openStorage } = require('../scripts/storage');
 const { setup } = require('./helpers');
@@ -106,6 +107,22 @@ test('the real hook refreshes in the background, then warns and blocks', async (
   assert.match(warning.additionalContext, /96% used/);
   assert.equal(c.hook('PostToolUse', { tool_name: 'Bash' }).out, '', 'warns only once');
   assert.match(c.hook('PreToolUse', { tool_name: 'Agent' }).out, /"permissionDecision":"deny"/);
+});
+
+test('hooks of parallel tools give a warning only once', async (t) => {
+  const c = setup(t);
+  const now = Date.now();
+  openStorage(c.data).saveUsage({ ...reading(96), readAt: now, session: { used: 96, resetsText: 'soon', resetsAt: now + HOUR } });
+  const outputs = await Promise.all(
+    Array.from({ length: 5 }, () => new Promise((resolve) => {
+      const child = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'hook.js')], { env: c.env });
+      let out = '';
+      child.stdout.on('data', (chunk) => (out += chunk));
+      child.on('close', () => resolve(out));
+      child.stdin.end(JSON.stringify({ session_id: 's1', hook_event_name: 'PostToolUse', tool_name: 'Bash' }));
+    }))
+  );
+  assert.equal(outputs.filter(Boolean).length, 1);
 });
 
 test('bad input is ignored silently', (t) => {

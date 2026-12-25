@@ -144,7 +144,8 @@ function main() {
   const before = store.readWarned(reader);
   const { output, warned } = decide(input, { usage, task, warned: before, now });
   if (warned && JSON.stringify(warned) !== JSON.stringify(before)) store.saveWarned(reader, warned);
-  if (output) console.log(JSON.stringify({ hookSpecificOutput: output }));
+  const mayPrint = output && (output.permissionDecision || store.claimWarning(reader, now));
+  if (mayPrint) console.log(JSON.stringify({ hookSpecificOutput: output }));
 
   if (needsRefresh(usage, task, now) && store.lockRefresh(now)) {
     spawn(process.execPath, [__filename, '--refresh'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
