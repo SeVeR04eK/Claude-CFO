@@ -76,13 +76,14 @@ test('old readings and finished windows neither warn nor block', () => {
   }
 });
 
-test('refreshes every 3 minutes, more often near a limit, and not at once after a failure', () => {
+test('refreshes every 3 minutes, more often near a limit, and rarely after a failure', () => {
   const aged = (used, minutes) => reading(used, 10, { readAt: NOW - minutes * MINUTE });
   assert.equal(needsRefresh(null, null, NOW), true);
   assert.equal(needsRefresh(aged(10, 2), null, NOW), false);
   assert.equal(needsRefresh(aged(10, 4), null, NOW), true);
   assert.equal(needsRefresh(aged(85, 2), null, NOW), true);
-  assert.equal(needsRefresh({ ok: false, readAt: NOW - MINUTE }, null, NOW), false);
+  assert.equal(needsRefresh({ ok: false, readAt: NOW - 9 * MINUTE }, null, NOW), false);
+  assert.equal(needsRefresh({ ok: false, readAt: NOW - 11 * MINUTE }, null, NOW), true);
 });
 
 test('the real hook refreshes in the background, then warns and blocks', async (t) => {
@@ -129,6 +130,24 @@ test('bad input is ignored silently', (t) => {
   const c = setup(t);
   c.setUsage(5);
   assert.deepEqual(Object.values(c.hook('UserPromptSubmit', { session_id: undefined })), [0, '', '']);
+});
+
+test('saving works while other processes read and write the same file', async (t) => {
+  const c = setup(t);
+  openStorage(c.data).saveUsage({ used: 0 });
+  const code = `
+    const store = require(${JSON.stringify(path.join(__dirname, '..', 'scripts', 'storage'))}).openStorage(process.argv[1]);
+    for (let i = 0; i < 40; i++) {
+      store.saveUsage({ used: i });
+      if (!store.readUsage()) process.exit(3);
+    }`;
+  const codes = await Promise.all(
+    Array.from({ length: 3 }, () => new Promise((resolve) => {
+      spawn(process.execPath, ['-e', code, c.data], { stdio: 'ignore' }).on('close', resolve);
+    }))
+  );
+  assert.deepEqual(codes, [0, 0, 0]);
+  assert.deepEqual(fs.readdirSync(c.data), ['usage.json'], 'no temporary files are left');
 });
 
 test('one refresh at a time, an abandoned lock expires, and old sessions are removed', (t) => {

@@ -15,6 +15,8 @@ const { openStorage } = require('./storage');
 const MINUTE = 60_000;
 const REFRESH_AFTER = 3 * MINUTE;
 const REFRESH_AFTER_NEAR_LIMIT = 1 * MINUTE;
+// With an API key every reading fails, so don't start a process every few minutes for nothing.
+const RETRY_AFTER_FAILURE = 10 * MINUTE;
 // An older reading says too little about now to warn or block because of it.
 const TRUST_FOR = 15 * MINUTE;
 
@@ -100,9 +102,9 @@ function decide(input, { usage, task, warned, now }) {
 
 function needsRefresh(usage, task, now) {
   if (!usage) return true;
-  const limits = usage.ok ? currentLimits(usage, task, now) : [];
-  const near = limits.some((l) => l.level !== 'ok');
-  const passed = usage.ok && [usage.session, usage.week].some((w) => w?.resetsAt && w.resetsAt <= now);
+  if (!usage.ok) return now - usage.readAt > RETRY_AFTER_FAILURE;
+  const near = currentLimits(usage, task, now).some((l) => l.level !== 'ok');
+  const passed = [usage.session, usage.week].some((w) => w?.resetsAt && w.resetsAt <= now);
   return now - usage.readAt > (near || passed ? REFRESH_AFTER_NEAR_LIMIT : REFRESH_AFTER);
 }
 
@@ -122,7 +124,7 @@ function main() {
   if (process.argv[2] === '--refresh') {
     try {
       // Failures are saved too. Otherwise every tool call would try again.
-      store.saveUsage(readUsage());
+      store.saveUsage(readUsage(store.readUsage()?.program));
       store.prune();
     } finally {
       store.unlockRefresh();
