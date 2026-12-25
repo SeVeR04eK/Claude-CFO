@@ -2,13 +2,24 @@
 // The only module that touches the data folder.
 //   usage.json           latest reading
 //   sessions/<id>.json   current task per session, so sessions never overwrite each other
+//   warned/<id>.json     what the hook already warned about, per session and subagent
+//   refresh.lock         exists while a background refresh is running
 //   costs.jsonl          one line per finished task, only ever appended to
 
 const fs = require('node:fs');
 const path = require('node:path');
 
+const MINUTE = 60_000;
+const LOCK_EXPIRES = 2 * MINUTE; // longer than reading usage can take
+const SAME_MOMENT = 10_000;
+const KEEP_SESSIONS = 7 * 24 * 60 * MINUTE;
+
 function openStorage(dir) {
-  const sessionFile = (id) => path.join(dir, 'sessions', `${String(id).replace(/[^\w-]/g, '_')}.json`);
+  const fileFor = (folder, id) => path.join(dir, folder, `${String(id).replace(/[^\w-]/g, '_')}.json`);
+  const sessionFile = (id) => fileFor('sessions', id);
+  const warnedFile = (id) => fileFor('warned', id);
+  const usageFile = path.join(dir, 'usage.json');
+  const lockFile = path.join(dir, 'refresh.lock');
   const costsFile = path.join(dir, 'costs.jsonl');
 
   function readJson(file) {
@@ -16,6 +27,26 @@ function openStorage(dir) {
       return JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch {
       return null;
+    }
+  }
+
+  // Not fs.rmSync: Node 24.12 on Windows was seen to leave the file behind without an error.
+  function remove(file) {
+    try {
+      fs.unlinkSync(file);
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+    }
+  }
+
+  // Only one process can create the file, so only one refresh runs at a time.
+  function createLock() {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx' });
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -28,15 +59,51 @@ function openStorage(dir) {
   }
 
   return {
-    saveUsage: (usage) => writeJson(path.join(dir, 'usage.json'), usage),
+    readUsage: () => readJson(usageFile),
+    saveUsage: (usage) => writeJson(usageFile, usage),
     readTask: (session) => readJson(sessionFile(session)),
     saveTask: (session, task) => writeJson(sessionFile(session), task),
-    clearTask(session) {
-      // Not fs.rmSync: Node 24.12 on Windows was seen to leave the file behind without an error.
+    clearTask: (session) => remove(sessionFile(session)),
+    readWarned: (reader) => readJson(warnedFile(reader)),
+    saveWarned: (reader, warned) => writeJson(warnedFile(reader), warned),
+    // Tools can run in parallel, and then several hooks want to give the same warning at the
+    // same moment. Only one of them can create the file, so only one gets to speak.
+    claimWarning(reader, now) {
+      const file = path.join(dir, 'warned', `${path.basename(warnedFile(reader), '.json')}.claim`);
       try {
-        fs.unlinkSync(sessionFile(session));
-      } catch (e) {
-        if (e.code !== 'ENOENT') throw e;
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, '', { flag: 'wx' });
+        return true;
+      } catch {
+        try {
+          if (now - fs.statSync(file).mtimeMs < SAME_MOMENT) return false;
+          fs.utimesSync(file, now / 1000, now / 1000);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    },
+    lockRefresh(now) {
+      if (createLock()) return true;
+      try {
+        // A refresh that was killed leaves its lock behind.
+        if (now - fs.statSync(lockFile).mtimeMs < LOCK_EXPIRES) return false;
+        remove(lockFile);
+      } catch {
+        return false;
+      }
+      return createLock();
+    },
+    unlockRefresh: () => remove(lockFile),
+    // Removes the files of sessions that ended long ago. Costs are kept.
+    prune(now = Date.now()) {
+      for (const folder of ['sessions', 'warned']) {
+        const names = fs.existsSync(path.join(dir, folder)) ? fs.readdirSync(path.join(dir, folder)) : [];
+        for (const name of names) {
+          const file = path.join(dir, folder, name);
+          if (now - fs.statSync(file).mtimeMs > KEEP_SESSIONS) remove(file);
+        }
       }
     },
     addCost(record) {

@@ -34,6 +34,20 @@ a new session can continue.
 
 If the 5-hour window resets during a task, the same limit applies to the new window.
 
+## The hook
+
+Claude can forget to check, so a hook also watches the limits when you send a message and after Claude
+edits a file, runs a command or uses a subagent. Below the first threshold it says nothing.
+
+- **Warnings:** one at each threshold for each limit, so at most three per 5-hour window and three per week
+- **Hard limit:** once the last threshold is reached, new subagents are blocked. Files and commands still
+  work, so Claude can save its work
+- **Speed:** it reads the last saved figure, which takes about 0.1 seconds. A new figure is fetched in the
+  background every 3 minutes, or every minute near a limit
+
+It works without `/cfo:plan` too, with the default thresholds. To turn it off, disable the plugin with
+`/plugin`.
+
 ## Install
 
 Needs Node.js 20 or newer and a Claude subscription. Nothing to `npm install`.
@@ -64,12 +78,12 @@ Your messages and task descriptions are not saved.
 - Percentages are whole numbers, so the cost of small tasks is rough.
 - Usage is counted for your whole account. Other sessions or claude.ai chats running at the same time are
   counted as part of the task.
-- The limits are instructions to Claude, not a hard block.
+- Apart from new subagents, the limits are instructions to Claude, not a hard block. The hook runs only at
+  the moments listed above, not before every request to the model.
 - These are subscription limits. The plugin doesn't track API costs in money.
 
 ## Not built yet
 
-- A hook that warns when a check was forgotten, and blocks new subagents once the limit is reached
 - `/cfo:init`, which makes first estimates from past conversations
 
 ## Tests
