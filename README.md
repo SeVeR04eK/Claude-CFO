@@ -67,9 +67,10 @@ It works without `/cfo:plan` too, with the default thresholds. To turn it off, d
 
 Needs Node.js 20 or newer and a Claude subscription. Nothing to `npm install`.
 
-Try it for one session, from the folder that contains this repository:
+Try it for one session:
 
 ```
+git clone https://github.com/SeVeR04eK/Claude-CFO.git
 claude --plugin-dir "./Claude-CFO"
 ```
 
@@ -84,8 +85,7 @@ Install it, inside Claude Code:
 
 Stored on your computer in `~/.claude/plugins/data/`, never in this repository: the latest usage
 reading, the running task's limit, and one line per finished or past task with its type, size, model and
-cost.
-Your messages and task descriptions are not saved.
+cost. Your messages and task descriptions are not saved.
 
 ## Limitations
 
