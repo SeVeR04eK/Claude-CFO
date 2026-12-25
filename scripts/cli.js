@@ -125,6 +125,11 @@ function start(usage, store, args) {
     console.log(`next: ${NEXT_AT_START[level]}`);
   }
 
+  const unfinished = store.readTask(args.session);
+  if (unfinished) {
+    recordCost(store, advance(unfinished, usage), 'stopped', usage);
+    console.log(`note: the ${unfinished.size} ${unfinished.type} task before this one was never finished, so it was saved as stopped`);
+  }
   store.saveTask(args.session, {
     startedAt: usage.readAt,
     type: args.type,
@@ -173,16 +178,13 @@ function step(usage, store, args) {
   console.log(`next: ${wrapUp ? 'The work share is used up. Run the tests and wrap up with what is done. ' : ''}${wrapUp && level === 'ok' ? '' : NEXT[level]}`.trim());
 }
 
-function finish(usage, store, args) {
-  const before = store.readTask(args.session);
-  if (!before) fail('no task is running in this session, nothing to finish');
-  const task = advance(before, usage);
+function recordCost(store, task, status, usage) {
   store.addCost({
     at: new Date(usage.readAt).toISOString(),
     type: task.type,
     size: task.size,
     model: task.model,
-    status: args.status,
+    status,
     spent: task.total.session.spent,
     exact: task.total.session.exact,
     spentWeek: task.total.week.spent,
@@ -190,6 +192,13 @@ function finish(usage, store, args) {
     estimate: task.estimate,
     minutes: Math.round((usage.readAt - task.startedAt) / 60_000),
   });
+}
+
+function finish(usage, store, args) {
+  const before = store.readTask(args.session);
+  if (!before) fail('no task is running in this session, nothing to finish');
+  const task = advance(before, usage);
+  recordCost(store, task, args.status, usage);
   store.clearTask(args.session);
 
   printUsage(usage);
@@ -293,6 +302,13 @@ function main() {
   if (args.command === 'history-save') return saveHistory(store, args);
   if (args.command === 'report') return console.log(report(store.readCosts(), store.readHistory()).join('\n'));
   const usage = readUsage();
+  if (!usage.ok && args.command === 'finish') {
+    // The task's limit must not stay in force after the task.
+    store.clearTask(args.session);
+    console.log(`usage: unavailable, ${usage.reason}`);
+    console.log('cost: unknown, so nothing was saved for future estimates');
+    return;
+  }
   if (!usage.ok) return carryOn(usage.reason);
   store.saveUsage(usage);
   ({ check, start, step, finish, history: listHistory })[args.command](usage, store, args);

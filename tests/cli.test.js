@@ -60,6 +60,27 @@ test('starting near the limit says so, and says what waiting would change', (t) 
   assert.doesNotMatch(start(), /waiting:/, 'a new 5-hour window does not help against the weekly limit');
 });
 
+test('a task ends even when usage is unreadable, so its limit does not stay in force', (t) => {
+  const c = setup(t);
+  c.setUsage(5);
+  c.run('start', '--type', 'fix', '--size', 'small', '--max', '50');
+  c.setRaw('something went wrong');
+  const r = c.run('finish', '--status', 'done');
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /cost: unknown/);
+  assert.deepEqual(fs.readdirSync(path.join(c.data, 'sessions')), []);
+  assert.match(c.run('report').out, /nothing recorded yet/);
+});
+
+test('a task that was never finished is saved as stopped when the next one starts', (t) => {
+  const c = setup(t);
+  c.setUsage(5);
+  c.run('start', '--type', 'ui', '--size', 'large');
+  c.setUsage(25);
+  assert.match(c.run('start', '--type', 'fix', '--size', 'small').out, /large ui task before this one was never finished/);
+  assert.match(c.run('report').out, /ui\/large: 20%, no estimate, stopped early/);
+});
+
 test('the weekly limit counts too', (t) => {
   const c = setup(t);
   c.setUsage(5, 10);
