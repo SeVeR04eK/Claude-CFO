@@ -16,6 +16,7 @@ Unofficial. Not affiliated with Anthropic.
 | `/cfo:plan <task>` | Plans the task, does it, and re-checks usage between steps |
 | `/cfo:plan --max 50 <task>` | The same, but the 5-hour window may only reach 50% |
 | `/cfo:plan --keep 30 <task>` | Leaves 30% of the window unused (same as `--max 70`) |
+| `/cfo:report` | Shows what each kind of task costs you, and how good the estimates were |
 
 `--max-week N` does the same as `--max` for the weekly limit.
 
@@ -66,9 +67,10 @@ It works without `/cfo:plan` too, with the default thresholds. To turn it off, d
 
 Needs Node.js 20 or newer and a Claude subscription. Nothing to `npm install`.
 
-Try it for one session, from the folder that contains this repository:
+Try it for one session:
 
 ```
+git clone https://github.com/SeVeR04eK/Claude-CFO.git
 claude --plugin-dir "./Claude-CFO"
 ```
 
@@ -83,8 +85,7 @@ Install it, inside Claude Code:
 
 Stored on your computer in `~/.claude/plugins/data/`, never in this repository: the latest usage
 reading, the running task's limit, and one line per finished or past task with its type, size, model and
-cost.
-Your messages and task descriptions are not saved.
+cost. Your messages and task descriptions are not saved.
 
 ## Limitations
 
