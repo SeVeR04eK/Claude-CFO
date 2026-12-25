@@ -1,10 +1,14 @@
 {
   "name": "cfo",
-  "version": "0.4.0",
+  "displayName": "Claude CFO",
+  "version": "1.0.0",
   "description": "Plans tasks to fit your Claude 5-hour and weekly usage limits, and learns what each kind of task really costs.",
   "author": { "name": "Andrii Severyn", "url": "https://github.com/SeVeR04eK" },
   "homepage": "https://github.com/SeVeR04eK/Claude-CFO",
   "repository": "https://github.com/SeVeR04eK/Claude-CFO",
+  "documentationUrl": "https://github.com/SeVeR04eK/Claude-CFO#readme",
+  "supportUrl": "https://github.com/SeVeR04eK/Claude-CFO/issues",
+  "icon": "./.claude-plugin/icon.png",
   "license": "MIT",
-  "keywords": ["usage", "limits", "budget", "planning"]
+  "keywords": ["usage", "limits", "budget", "planning", "quota", "subagents"]
 }
