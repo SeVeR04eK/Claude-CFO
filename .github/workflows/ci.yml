@@ -21,6 +21,9 @@ jobs:
         # Windows starts `claude` and handles files differently, so it is tested too.
         os: [ubuntu-latest, windows-latest]
         node: [20, 24]
+        include:
+          - os: macos-latest
+            node: 24
 
     steps:
       - name: Check out repository
@@ -35,3 +38,21 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+  validate:
+    name: Validate plugin
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Validate manifests, skills and hooks
+        run: npx --yes @anthropic-ai/claude-code@latest plugin validate .
