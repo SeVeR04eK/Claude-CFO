@@ -11,6 +11,7 @@ Unofficial. Not affiliated with Anthropic.
 
 | Command | Does |
 |---|---|
+| `/cfo:init` | Makes first estimates from your past conversations, normally run once |
 | `/cfo:check` | Shows usage and reset times |
 | `/cfo:plan <task>` | Plans the task, does it, and re-checks usage between steps |
 | `/cfo:plan --max 50 <task>` | The same, but the 5-hour window may only reach 50% |
@@ -33,6 +34,19 @@ for work, and a fifth (8%) kept for tests and the handoff. Near the limit, Claud
 a new session can continue.
 
 If the 5-hour window resets during a task, the same limit applies to the new window.
+
+## First estimates
+
+New installations have no measured tasks yet. `/cfo:init` reads the logs that Claude Code keeps on your
+computer, adds up the tokens of every request, and lets Claude group and label them by type and size.
+
+These costs are rough. The logs hold no limit percentages, so the plugin compares the tokens of the current
+5-hour window with its usage, weighted by the API price list. Run it when at least 5% of the window is
+used; 20% or more is better. Usage on claude.ai or other devices makes past tasks look more expensive than
+they were. After three measured tasks of the same kind, only the measured ones count.
+
+Claude reads the first 160 characters of up to about 120 past requests for this, which uses some of your
+limit.
 
 ## The hook
 
@@ -68,7 +82,8 @@ Install it, inside Claude Code:
 ## Your data
 
 Stored on your computer in `~/.claude/plugins/data/`, never in this repository: the latest usage
-reading, the running task's limit, and one line per finished task with its type, size, model and cost.
+reading, the running task's limit, and one line per finished or past task with its type, size, model and
+cost.
 Your messages and task descriptions are not saved.
 
 ## Limitations
@@ -81,10 +96,6 @@ Your messages and task descriptions are not saved.
 - Apart from new subagents, the limits are instructions to Claude, not a hard block. The hook runs only at
   the moments listed above, not before every request to the model.
 - These are subscription limits. The plugin doesn't track API costs in money.
-
-## Not built yet
-
-- `/cfo:init`, which makes first estimates from past conversations
 
 ## Tests
 

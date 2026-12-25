@@ -4,6 +4,8 @@
 //   sessions/<id>.json   current task per session, so sessions never overwrite each other
 //   warned/<id>.json     what the hook already warned about, per session and subagent
 //   refresh.lock         exists while a background refresh is running
+//   scan.json            numbers of past requests while they are being labelled
+//   history.json         rough costs from past conversations, replaced by every new scan
 //   costs.jsonl          one line per finished task, only ever appended to
 
 const fs = require('node:fs');
@@ -19,6 +21,8 @@ function openStorage(dir) {
   const sessionFile = (id) => fileFor('sessions', id);
   const warnedFile = (id) => fileFor('warned', id);
   const usageFile = path.join(dir, 'usage.json');
+  const scanFile = path.join(dir, 'scan.json');
+  const historyFile = path.join(dir, 'history.json');
   const lockFile = path.join(dir, 'refresh.lock');
   const costsFile = path.join(dir, 'costs.jsonl');
 
@@ -106,6 +110,11 @@ function openStorage(dir) {
         }
       }
     },
+    readScan: () => readJson(scanFile),
+    saveScan: (scan) => writeJson(scanFile, scan),
+    clearScan: () => remove(scanFile),
+    readHistory: () => readJson(historyFile) || [],
+    saveHistory: (records) => writeJson(historyFile, records),
     addCost(record) {
       fs.mkdirSync(dir, { recursive: true });
       fs.appendFileSync(costsFile, `${JSON.stringify(record)}\n`);
