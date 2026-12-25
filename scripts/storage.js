@@ -14,6 +14,7 @@ const path = require('node:path');
 const MINUTE = 60_000;
 const LOCK_EXPIRES = 2 * MINUTE; // longer than reading usage can take
 const SAME_MOMENT = 10_000;
+const RENAME_ATTEMPTS = 10; // about half a second in total
 const KEEP_SESSIONS = 7 * 24 * 60 * MINUTE;
 
 function openStorage(dir) {
@@ -59,7 +60,18 @@ function openStorage(dir) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
-    fs.renameSync(tmp, file);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return fs.renameSync(tmp, file);
+      } catch (e) {
+        // Windows refuses to replace a file while another process reads it.
+        if (attempt === RENAME_ATTEMPTS || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) {
+          remove(tmp);
+          throw e;
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * attempt);
+      }
+    }
   }
 
   return {

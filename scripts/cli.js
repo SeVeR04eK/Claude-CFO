@@ -42,6 +42,11 @@ function fail(message) {
   process.exit(2);
 }
 
+function carryOn(reason) {
+  console.log(`usage: unavailable, ${reason}`);
+  console.log('next: Carry on without a budget, and tell the user that usage could not be checked.');
+}
+
 function duration(ms) {
   const minutes = Math.max(0, Math.round(ms / 60_000));
   const [d, h, m] = [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60), minutes % 60];
@@ -269,13 +274,14 @@ function main() {
   if (args.command === 'history-save') return saveHistory(store, args);
   if (args.command === 'report') return console.log(report(store.readCosts(), store.readHistory()).join('\n'));
   const usage = readUsage();
-  if (!usage.ok) {
-    console.log(`usage: unavailable, ${usage.reason}`);
-    console.log('next: Carry on without a budget, and tell the user that usage could not be checked.');
-    return;
-  }
+  if (!usage.ok) return carryOn(usage.reason);
   store.saveUsage(usage);
   ({ check, start, step, finish, history: listHistory })[args.command](usage, store, args);
 }
 
-main();
+try {
+  main();
+} catch (e) {
+  // For example a sandbox that doesn't allow writing to the data folder.
+  carryOn(e.message);
+}

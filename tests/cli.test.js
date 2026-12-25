@@ -66,6 +66,15 @@ test('a window reset during a task is reported and kept out of estimates', (t) =
   assert.match(c.run('start', '--type', 'ui', '--size', 'large').out, /estimate: none yet/);
 });
 
+test('a data folder that can not be written never blocks work', (t) => {
+  const c = setup(t);
+  c.setUsage(5);
+  fs.writeFileSync(c.data, 'a file where the folder should be');
+  const r = c.run('start', '--type', 'fix', '--size', 'small');
+  assert.deepEqual([r.code, r.err], [0, '']);
+  assert.match(r.out, /usage: unavailable, .*[\s\S]*next: Carry on/);
+});
+
 test('unreadable usage never blocks work, but wrong arguments are errors', (t) => {
   const c = setup(t);
   c.setRaw('You are using an API key\n');
