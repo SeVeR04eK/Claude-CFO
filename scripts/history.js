@@ -14,6 +14,7 @@ const WINDOW = 5 * 3_600_000;
 const MIN_USED = 5; // below this, rounding to whole percent distorts the result too much
 const MIN_RESPONSES = 5; // shorter sessions are questions, not tasks
 const MAX_PROMPTS = 120; // keeps the list short enough to read at a reasonable cost
+const ENOUGH_PROMPTS = 3 * MAX_PROMPTS; // many of them turn out to be questions or without work
 const EXCERPT = 160;
 
 // Relative weights of [input, cache read], taken from the API price list, because the
@@ -69,35 +70,70 @@ function promptText(entry) {
   return plain.replace(/\s+/g, ' ').trim() || null;
 }
 
-function logFiles(root) {
-  if (!fs.existsSync(root)) return [];
-  return fs.readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
-    const file = path.join(root, entry.name);
+const logRoot = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+
+function logFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const file = path.join(dir, entry.name);
     if (entry.isDirectory()) return logFiles(file);
     return entry.name.endsWith('.jsonl') ? [file] : [];
   });
 }
 
-function readLogs(root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects')) {
+// One group of files per session, latest first: <project>/<session>.jsonl and the logs of its
+// subagents in <project>/<session>/.
+function sessionGroups(root) {
+  const groups = new Map();
+  for (const file of logFiles(root)) {
+    const [project, name] = path.relative(root, file).split(path.sep);
+    const key = path.join(project, (name || '').replace(/\.jsonl$/, ''));
+    const group = groups.get(key) || { files: [], changedAt: 0 };
+    group.files.push(file);
+    group.changedAt = Math.max(group.changedAt, fs.statSync(file).mtimeMs);
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => b.changedAt - a.changedAt);
+}
+
+// Most of a log is the output of tools, so those lines are skipped before the slow parsing.
+// Reading bytes also works for logs that are too long for one string.
+function* entriesOf(file) {
+  const bytes = fs.readFileSync(file);
+  for (let start = 0; start < bytes.length; ) {
+    const found = bytes.indexOf(10, start);
+    const end = found < 0 ? bytes.length : found;
+    const line = bytes.subarray(start, end);
+    start = end + 1;
+    if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue;
+    if (line.includes('"type":"tool_result"')) continue;
+    try {
+      yield JSON.parse(line.toString('utf8'));
+    } catch {
+      // a damaged line, or one that is still being written
+    }
+  }
+}
+
+// Logs can hold gigabytes. Reads everything since the given time, which calibrating needs, and
+// from older sessions only as many as fit in the list.
+function readLogs({ root = logRoot(), since = 0 } = {}) {
   // Keyed by ID, because one response spans several lines and resumed sessions repeat old ones.
   const responses = new Map();
   const prompts = new Map();
-  for (const file of logFiles(root)) {
-    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-      let entry;
-      try {
-        entry = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      const at = Date.parse(entry.timestamp);
-      if (!at || !entry.sessionId) continue;
-      if (entry.type === 'assistant' && entry.message?.usage) {
-        const { id, model, usage } = entry.message;
-        responses.set(id, { session: entry.sessionId, at, model, units: unitsOf(model, usage) });
-      } else {
-        const text = promptText(entry);
-        if (text) prompts.set(entry.uuid, { session: entry.sessionId, at, text });
+  for (const { files, changedAt } of sessionGroups(root)) {
+    if (changedAt < since && prompts.size > ENOUGH_PROMPTS) break;
+    for (const file of files) {
+      for (const entry of entriesOf(file)) {
+        const at = Date.parse(entry.timestamp);
+        if (!at || !entry.sessionId) continue;
+        if (entry.type === 'assistant' && entry.message?.usage) {
+          const { id, model, usage } = entry.message;
+          responses.set(id, { session: entry.sessionId, at, model, units: unitsOf(model, usage) });
+        } else {
+          const text = promptText(entry);
+          if (text) prompts.set(entry.uuid, { session: entry.sessionId, at, text });
+        }
       }
     }
   }
@@ -124,13 +160,15 @@ function splitRequests({ responses, prompts }, currentSession) {
       item.models[r.model] = (item.models[r.model] || 0) + r.units;
     }
     const worked = items.filter((i) => i.units > 0);
-    if (worked.length) result.push(worked);
+    // Of a very long session only the end fits. Longer output would be cut off, and then
+    // Claude would label requests that it can't see.
+    if (worked.length) result.push(worked.slice(-MAX_PROMPTS));
   }
   // Newest sessions first, whole sessions only, until the list is long enough.
   result.sort((a, b) => b[0].at - a[0].at);
   const chosen = [];
   for (const items of result) {
-    if (chosen.length && chosen.length + items.length > MAX_PROMPTS) break;
+    if (chosen.length + items.length > MAX_PROMPTS) break;
     chosen.push(...items);
   }
   return chosen.map((item, i) => ({ id: i + 1, ...item }));
@@ -142,7 +180,7 @@ function calibrate(responses, session) {
   if (session.used < MIN_USED) {
     return { reason: `only ${session.used}% of the 5-hour window is used, and at least ${MIN_USED}% is needed` };
   }
-  const start = session.resetsAt - WINDOW;
+  const start = windowStart(session.resetsAt);
   const units = responses.filter((r) => r.at >= start && r.at < session.resetsAt).reduce((sum, r) => sum + r.units, 0);
   if (!units) return { reason: 'the logs show no work in the current 5-hour window' };
   return { unitsPerPercent: units / session.used, error: Math.round(50 / session.used) };
@@ -189,4 +227,7 @@ function applyLabels(labels, items, unitsPerPercent) {
 
 const excerpt = (text) => (text.length > EXCERPT ? `${text.slice(0, EXCERPT)}...` : text);
 
-module.exports = { unitsOf, promptText, readLogs, splitRequests, calibrate, applyLabels, topModel, excerpt };
+// When the window that ends at the given time began.
+const windowStart = (resetsAt) => resetsAt - WINDOW;
+
+module.exports = { MAX_PROMPTS, windowStart, unitsOf, promptText, readLogs, splitRequests, calibrate, applyLabels, topModel, excerpt };
