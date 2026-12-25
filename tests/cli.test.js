@@ -41,6 +41,25 @@ test('each level gives its own instruction', (t) => {
   }
 });
 
+test('starting near the limit says so, and says what waiting would change', (t) => {
+  const c = setup(t);
+  const start = () => c.run('start', '--type', 'fix', '--size', 'small').out;
+  c.setUsage(0);
+  c.run('start', '--type', 'fix', '--size', 'small');
+  c.setUsage(12);
+  c.run('finish', '--status', 'done');
+
+  assert.doesNotMatch(start(), /status:|waiting:/, 'nothing to say with plenty of room');
+  c.setUsage(82);
+  assert.match(start(), /verdict: LIKELY FITS[\s\S]*status: WARN\nnext: Do the essential steps/);
+  c.setUsage(91);
+  assert.match(start(), /verdict: TOO BIG[\s\S]*waiting: .*has 80% for work, enough for this task\nstatus: FINISH/);
+  c.setUsage(96);
+  assert.match(start(), /verdict: BLOCKED.*\nwaiting: the 5h window resets in/);
+  c.setUsage(10, 96);
+  assert.doesNotMatch(start(), /waiting:/, 'a new 5-hour window does not help against the weekly limit');
+});
+
 test('the weekly limit counts too', (t) => {
   const c = setup(t);
   c.setUsage(5, 10);
