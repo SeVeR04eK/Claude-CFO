@@ -1,0 +1,12 @@
+{
+  "name": "claude-cfo",
+  "owner": { "name": "Andrii Severyn", "url": "https://github.com/SeVeR04eK" },
+  "description": "Usage-aware task planning for Claude Code.",
+  "plugins": [
+    {
+      "name": "cfo",
+      "source": "./",
+      "description": "Plans tasks to fit your Claude usage limits."
+    }
+  ]
+}

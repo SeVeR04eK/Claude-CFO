@@ -1,0 +1,9 @@
+{
+  "name": "claude-cfo",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "commonjs",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test" }
+}
