@@ -73,6 +73,10 @@ function verdict(level, work, estimate) {
   return estimate.typical <= work ? 'tight' : 'too-big';
 }
 
+// /usage reports whole percentages, so a measured 0 means "too little to see", not "free".
+const percent = (n) => (n < 1 ? 'under 1%' : `${n}%`);
+const about = (n) => (n < 1 ? percent(n) : `about ${n}%`);
+
 function sameWindow(before, after) {
   if (before.resetsAt && after.resetsAt) return Math.abs(before.resetsAt - after.resetsAt) < HOUR;
   return after.used >= before.used;
@@ -89,5 +93,6 @@ function addSpent(total, before, after) {
 }
 
 module.exports = {
-  resolveMax, thresholds, levelOf, isHigher, worst, currentLimits, allocate, verdict, sameWindow, addSpent,
+  resolveMax, thresholds, levelOf, isHigher, worst, currentLimits, allocate, verdict, percent, about,
+  sameWindow, addSpent,
 };
