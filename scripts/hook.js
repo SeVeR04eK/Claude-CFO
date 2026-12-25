@@ -2,7 +2,7 @@
 'use strict';
 // Safety net for when Claude forgets to check usage:
 //   UserPromptSubmit, PostToolUse  warn once at each level (80/90/95% of the limit)
-//   PreToolUse on Agent            block new subagents once the limit is reached
+//   PreToolUse                     block new subagents and workflows once the limit is reached
 //
 // It only reads the saved reading, so Claude never waits for it. An old reading is
 // refreshed by a separate process. Whatever goes wrong here, the work goes on.
@@ -36,6 +36,10 @@ function describe({ name, window, max }) {
   return `${name}: ${window.used}% used${cap}${window.resetsText ? `, resets ${window.resetsText}` : ''}`;
 }
 
+// Without this, the limit of a task that nobody finished would hold for the rest of the session.
+const taskHint = (task) =>
+  task ? ' A planned task is open in this session: run its step command and follow it, or finish it if it is over.' : '';
+
 // Returns the limits that reached a higher level since the last warning, and what to
 // remember. A new window or a new limit set by the user starts over.
 function newWarnings(limits, warned) {
@@ -67,8 +71,9 @@ function decide(input, { usage, task, warned, now }) {
         hookEventName: event,
         permissionDecision: 'deny',
         permissionDecisionReason:
-          `Claude CFO blocked this subagent. ${reached.map(describe).join('. ')}. Don't retry or work around ` +
-          'it. Finish the current step yourself, and tell the user the numbers and the reset time.',
+          `Claude CFO blocked this call, because it starts new subagents. ${reached.map(describe).join('. ')}. Don't ` +
+          'retry or work around it. Finish the current step yourself, and tell the user the numbers and the reset ' +
+          `time.${taskHint(task)}`,
       },
     };
   }
@@ -79,7 +84,7 @@ function decide(input, { usage, task, warned, now }) {
   if (!relevant.length) return { warned: next };
   const top = relevant.reduce((a, b) => (isHigher(b.level, a.level) ? b : a));
   const advice = input.agent_id ? SUBAGENT_STOP : ADVICE[top.level];
-  const planned = task && !input.agent_id ? ' A planned task is running: run its step command and follow it.' : '';
+  const planned = input.agent_id ? '' : taskHint(task);
   return {
     warned: next,
     output: {
